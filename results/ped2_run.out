@@ -1,0 +1,6 @@
+ped2 4bit: running (log: results/ped2_4bit/logs/ped2.log)
+best auc: 0.8455
+fixed weights: Final AUC: 0.8198
+ped2 8bit: running (log: results/ped2_8bit/logs/ped2.log)
+best auc: 0.8757
+fixed weights: Final AUC: 0.8439

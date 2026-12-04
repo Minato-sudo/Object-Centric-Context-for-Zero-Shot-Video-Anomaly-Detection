@@ -1,0 +1,27 @@
+{
+  "description": "Evaluation sets used in the report. 'standard' sets are the benchmarks as published; 'failure-case' sets group the events where the baseline was found to fail (small objects, events defined by motion); 'stress' sets are UCSD Ped2 under degraded imaging conditions made by tools/make_stress.py. baseline/improved are the results folders holding each system's saved per-frame scores.",
+  "sets": [
+    {"name": "C-ShT (all 11 events)", "type": "standard", "condition": "clean", "dataset": "shtech",
+     "events": ["car", "bicycle", "motorcycle", "skateboarding", "running", "loitering", "fighting", "falling", "jumping", "throwing", "hand_truck"],
+     "baseline": "results/benchmark", "improved": "results/benchmark_tracked"},
+    {"name": "UCSD Ped2 (new dataset)", "type": "standard", "condition": "clean", "dataset": "ped2",
+     "events": ["bicycle-skateboarding-car"], "baseline": "results/ped2_8bit", "improved": "results/ped2_8bit_tracked"},
+    {"name": "C-ShT small objects", "type": "failure-case", "condition": "small / distant objects", "dataset": "shtech",
+     "events": ["car", "bicycle", "motorcycle", "skateboarding"],
+     "baseline": "results/benchmark", "improved": "results/benchmark_tracked"},
+    {"name": "C-ShT motion events", "type": "failure-case", "condition": "defined over time", "dataset": "shtech",
+     "events": ["running", "loitering", "fighting"],
+     "baseline": "results/benchmark", "improved": "results/benchmark_tracked"},
+    {"name": "C-ShT other events", "type": "failure-case", "condition": "control group", "dataset": "shtech",
+     "events": ["falling", "jumping", "throwing", "hand_truck"],
+     "baseline": "results/benchmark", "improved": "results/benchmark_tracked"},
+    {"name": "UCSD Ped2, 4-bit", "type": "failure-case", "condition": "low model precision", "dataset": "ped2",
+     "events": ["bicycle-skateboarding-car"], "baseline": "results/ped2_4bit", "improved": "results/ped2_4bit_tracked"},
+    {"name": "Ped2 low light", "type": "stress", "condition": "gamma 2.0, half brightness, noise 4", "dataset": "ped2_lowlight",
+     "events": ["bicycle-skateboarding-car"], "baseline": "results/ped2_lowlight_8bit", "improved": "results/ped2_lowlight_8bit_tracked"},
+    {"name": "Ped2 noise", "type": "stress", "condition": "Gaussian noise, sigma 25", "dataset": "ped2_noise",
+     "events": ["bicycle-skateboarding-car"], "baseline": "results/ped2_noise_8bit", "improved": "results/ped2_noise_8bit_tracked"},
+    {"name": "Ped2 low resolution", "type": "stress", "condition": "3x downscaled (120x80)", "dataset": "ped2_lowres",
+     "events": ["bicycle-skateboarding-car"], "baseline": "results/ped2_lowres_8bit", "improved": "results/ped2_lowres_8bit_tracked"}
+  ]
+}

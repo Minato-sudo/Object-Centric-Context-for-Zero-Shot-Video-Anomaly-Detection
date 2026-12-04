@@ -1,0 +1,21 @@
+ped2_lowlight 8bit: running (log: results/ped2_lowlight_8bit/logs/ped2.log)
+best auc: 0.8584
+fixed weights: Final AUC: 0.8211
+ped2_lowlight 8bit: running (log: results/ped2_lowlight_8bit_tracked/logs/ped2.log)
+ped2_lowlight 8bit: running (log: results/ped2_lowlight_8bit_tracked/logs/ped2.log)
+ped2_lowlight 8bit: running (log: results/ped2_lowlight_8bit_tracked/logs/ped2.log)
+best auc: 0.8768
+fixed weights: Final AUC: 0.8673
+ped2_noise 8bit: running (log: results/ped2_noise_8bit/logs/ped2.log)
+best auc: 0.8514
+fixed weights: Final AUC: 0.8239
+ped2_noise 8bit: running (log: results/ped2_noise_8bit_tracked/logs/ped2.log)
+best auc: 0.8740
+fixed weights: Final AUC: 0.8725
+ped2_lowres 8bit: running (log: results/ped2_lowres_8bit/logs/ped2.log)
+best auc: 0.8940
+fixed weights: Final AUC: 0.8824
+ped2_lowres 8bit: running (log: results/ped2_lowres_8bit_tracked/logs/ped2.log)
+best auc: 0.9219
+fixed weights: Final AUC: 0.9086
+stress tests done

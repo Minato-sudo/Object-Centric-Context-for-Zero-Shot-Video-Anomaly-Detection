@@ -1,0 +1,17 @@
+# torch + torchvision: install first from https://download.pytorch.org/whl/cu128
+transformers>=4.51
+accelerate
+bitsandbytes
+qwen-vl-utils==0.0.8
+openai-clip @ git+https://github.com/openai/CLIP.git
+h5py
+fastprogress
+scikit-learn
+scipy
+matplotlib
+opencv-python-headless
+pyyaml
+ultralytics
+lap
+gradio==5.49.1
+pytest

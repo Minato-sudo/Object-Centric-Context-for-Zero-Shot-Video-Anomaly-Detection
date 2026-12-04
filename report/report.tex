@@ -1,0 +1,500 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage[margin=0.75in,columnsep=0.3in]{geometry}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\tabcolsep}{4pt}
+\raggedbottom
+
+\title{\Large\bf Object-Centric Context for Zero-Shot Customizable Video Anomaly Detection:\\
+Where AnyAnomaly Fails and How to Fix It Without Training}
+\author{Muhammad Talha Arshad (i232548) \qquad Zain Shahid (i232582) \qquad Sanaullah Farooqi (i232594)\\
+Department of AI \& DS, FAST-NUCES \quad Computer Vision, Fall 2026 \quad Group G-22}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+AnyAnomaly~\cite{anyanomaly} detects user-defined events in surveillance video without training: a vision-language
+model (LVLM) is asked whether a text description such as ``bicycle'' appears in each video segment, looking at a key
+frame and two context images. We reproduce it with Qwen2.5-VL-3B~\cite{qwen25vl} on an 8\,GB GPU and systematically
+test where it fails: on the paper's benchmarks (C-Avenue, C-ShT), on a dataset the paper does not use (UCSD
+Ped2~\cite{ucsd}), at low model precision, and under degraded imaging (low light, sensor noise, low resolution). The
+key frame alone reproduces the paper on C-Avenue (78.6 vs.\ 78.0 micro AUROC), but the context images fail: they are
+cut from the frame shrunk to $240\times240$, where the median car is $9\times16$ pixels, and on 7 of the 11 C-ShT events
+the position context never scores above zero. We rebuild the two context images around objects found by a detector
+and tracker (YOLO11 and ByteTrack), keeping the model, prompts and fusion unchanged. With the paper's fixed weights,
+mean AUROC on C-ShT rises from 74.2 to 84.6, by 15.1 points on small-object events and 11.6 on motion events, and on
+Ped2 from 84.4 to 91.2. Under simulated low light, sensor noise and low resolution on Ped2, the improved system stays ahead of the baseline in every condition, by 2.6 to 4.9 points. A detector-only ablation shows that the detector alone is strong for events
+that are object classes, and that the LVLM is what handles events without a class.
+\end{abstract}
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Introduction and Problem Definition}
+\label{sec:intro}
+
+\paragraph{The real-world problem.}
+A university campus, a factory yard or a car park is watched by dozens of CCTV cameras but by only a few operators.
+Most footage is normal, so the rare moments that matter are easy to miss: a car driving onto a pedestrian walkway, a
+cyclist in a no-cycling zone, a person falling, a fight. What counts as abnormal also depends on the site and changes
+over time: a bicycle is normal on a road and abnormal on a footpath, and a security team may want to watch for a new
+kind of event tomorrow. Classical video anomaly detectors learn ``normal'' for one camera from hours of footage and
+must be retrained for every new scene and every new definition of abnormal, which needs machine-learning expertise,
+data and GPUs that a security team does not have.
+
+\paragraph{Problem definition.}
+Customizable video anomaly detection (C-VAD)~\cite{anyanomaly}: given a video $V=(f_1,\dots,f_T)$ and a user-written
+event description $q$ (one or more keywords), output a score $s_t\in[0,1]$ for every frame such that frames
+showing $q$ score higher than frames that do not, with no training on the target scene or event. Performance is
+measured by frame-level micro AUROC over all test frames. A practical system must also hold up on footage unlike
+the benchmarks (new cameras, darkness, noise, low resolution) and run on modest hardware.
+
+\paragraph{Contributions.}
+\begin{enumerate}\setlength\itemsep{0pt}
+\item A reproduction of AnyAnomaly on an 8\,GB GPU (4-bit and 8-bit) on C-Avenue and C-ShT with the authors'
+unmodified code, reporting both the authors' evaluation and a fixed-weight one that does not tune on test labels.
+\item A systematic failure analysis over curated subsets: small objects, motion events, a new dataset (UCSD Ped2),
+low precision, and three degraded-camera stress tests, with a root-cause diagnosis.
+\item Object-centric context images from a detector and tracker, which fix the diagnosed failure without any
+training, validated on all sets, with ablations and a live demo comparing both systems side by side.
+\end{enumerate}
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Literature Review}
+\label{sec:lit}
+
+\paragraph{Learned video anomaly detection.} Most methods learn normality from anomaly-free training videos of one
+scene and flag deviations, by reconstructing frames with autoencoders~\cite{hasan} or predicting future
+frames~\cite{shanghaitech}. Weakly supervised methods train on video-level labels instead~\cite{sultani}. Both are
+scene- and dataset-specific: a new camera or a new notion of ``abnormal'' needs new data and retraining.
+
+\paragraph{Object-centric anomaly detection.} Ionescu \emph{et al.}~\cite{objectcentric} first detect objects and
+model normality on object crops rather than whole frames, and Georgescu \emph{et al.}~\cite{ssmtl} train
+self-supervised tasks on object tracklets; both improved accuracy markedly on Avenue and ShanghaiTech, because
+anomalies in surveillance video are usually tied to one object. Our improvement carries this idea into the
+zero-shot, language-driven setting: we use object crops not to train a model but to decide what the LVLM sees.
+
+\paragraph{Zero-shot and language-driven methods.} CLIP~\cite{clip} scores how well an image matches a text, and
+WinCLIP~\cite{winclip} applies it to sliding windows to localise anomalies in images. LAVAD~\cite{lavad} detects
+anomalies without training by captioning frames and asking an LLM to score the captions. AnyAnomaly~\cite{anyanomaly}
+(our baseline) lets the user define the anomaly as text and asks an LVLM directly, with CLIP-selected key frames and
+WinCLIP-based context images; it reports state-of-the-art results on UBnormal and UCF-Crime among comparable methods.
+
+\paragraph{Tools.} We use YOLO11~\cite{yolo11} trained on COCO~\cite{coco} with the ByteTrack~\cite{bytetrack}
+tracker, and 4-bit NF4~\cite{qlora} and 8-bit LLM.int8()~\cite{llmint8} quantization to fit the LVLM in 8\,GB.
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Baseline Methodology and System Architecture}
+\label{sec:method}
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize, node distance=0.35cm and 0.45cm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=0.85cm, inner sep=3pt, fill=white},
+  ours/.style={box, draw=blue!70!black, fill=blue!6, thick},
+  base/.style={box, draw=orange!80!black, fill=orange!7},
+  ar/.style={-{Stealth[length=2mm]}, semithick}]
+\node[box] (vid) {Video +\\ event text $q$};
+\node[box, right=of vid] (seg) {24-frame\\ segments};
+\node[box, right=of seg] (kfs) {Key frames\\ (CLIP, KFS)};
+\node[base, above right=0.25cm and 0.6cm of kfs] (bctx) {\textbf{Baseline context}\\ key frame $\to 240{\times}240$;\\ WinCLIP mask + fixed-window grid};
+\node[ours, below right=0.25cm and 0.6cm of kfs] (octx) {\textbf{Our context}\\ YOLO11 + ByteTrack $\to$ object;\\ full-res crop + object-following grid};
+\node[box, right=4.6cm of kfs] (lvlm) {Qwen2.5-VL-3B\\ 3 images $\to$ 3 scores};
+\node[box, right=of lvlm] (fuse) {Fuse 0.6/0.3/0.1,\\ smooth ($\sigma{=}15$)};
+\node[box, right=of fuse] (out) {Score\\ per frame};
+\draw[ar] (vid) -- (seg); \draw[ar] (seg) -- (kfs);
+\draw[ar] (kfs) |- (bctx); \draw[ar] (kfs) |- (octx);
+\draw[ar] (bctx) -| (lvlm); \draw[ar] (octx) -| (lvlm);
+\draw[ar] (kfs) -- node[above, font=\scriptsize]{key frame} (lvlm);
+\draw[ar] (lvlm) -- (fuse); \draw[ar] (fuse) -- (out);
+\end{tikzpicture}}
+\caption{System architecture. Everything is shared between the baseline and our system except the two context images
+(orange: the authors'; blue: ours). Nothing is trained.}
+\label{fig:arch}
+\end{figure*}
+
+AnyAnomaly (Figure~\ref{fig:arch}) splits a video into 24-frame segments and scores each segment per keyword:
+\begin{enumerate}\setlength\itemsep{0pt}
+\item \textbf{Key frame selection (KFS).} CLIP ViT-B/32 compares every frame with the keyword; the best match is the
+key frame, and four more frames spread over the segment are kept.
+\item \textbf{Position context.} WinCLIP attention at three window sizes is computed on the key frame resized to
+$240\times240$ and multiplied onto it, so that the region matching the keyword stands out.
+\item \textbf{Temporal context.} The same window (40--120\,px in the $240\times240$ image) is cut from the four frames
+and tiled into a $2\times2$ grid, so that the model can see motion.
+\item \textbf{LVLM scoring.} Each of the three images is sent to the LVLM with the same prompt asking for a score in
+$[0,1]$ and a one-sentence reason.
+\item \textbf{Fusion and evaluation.} $s=\alpha s_{\text{key}}+\beta s_{\text{pos}}+\gamma s_{\text{temp}}$ with
+$(\alpha,\beta,\gamma)=(0.6,0.3,0.1)$, smoothed over time with a Gaussian ($\sigma=15$), min-max normalised, and
+evaluated with frame-level micro AUROC. With several keywords, each channel takes the maximum over keywords.
+\end{enumerate}
+The paper reports 87.0 on C-Avenue and 90.2 on C-ShT for Qwen2.5-VL-3B, and 78.0 and 89.0 with the key frame alone.
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Dataset Description}
+\label{sec:data}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{3.7cm}r@{}}
+\toprule
+Set & Content & Frames \\
+\midrule
+C-ShT~\cite{shanghaitech} & 107 videos, 11 events, $856{\times}480$ & 40{,}791 \\
+C-Avenue~\cite{avenue} & 21 videos, 5 events, $640{\times}360$ & 12{,}168\,$^\dagger$ \\
+UCSD Ped2~\cite{ucsd} & 12 videos, grayscale, $360{\times}240$ & 2{,}010 \\
+Ped2 stress (ours) & low light / noise / low res. & $3\times$2{,}010 \\
+\midrule
+\multicolumn{3}{l}{\emph{Failure-case subsets} (\texttt{data/splits.json})}\\
+C-ShT small objects & car, bicycle, motorcycle, skateboarding & \\
+C-ShT motion events & running, loitering, fighting & \\
+C-ShT control & falling, jumping, throwing, hand truck & \\
+\bottomrule
+\end{tabular}
+\caption{Evaluation data. Nothing is trained, so all sets are test sets. $^\dagger$frames scored per event.}
+\label{tab:data}
+\end{table}
+
+Table~\ref{tab:data} lists the data; \texttt{DATASET.md} in the repository gives sources, formats, preprocessing and
+ethical notes in full. \textbf{C-ShT} and \textbf{C-Avenue} are the paper's benchmarks: ShanghaiTech
+Campus~\cite{shanghaitech} and CUHK Avenue~\cite{avenue} with the AnyAnomaly authors' per-event labels; each event
+is scored over the single-event test videos (96 for C-ShT) and the benchmark number is the mean over events. We
+obtained the 107 ShanghaiTech test videos from a public mirror and checked every video's frame count against the
+authors' labels. \textbf{UCSD Ped2}~\cite{ucsd}, which the paper does not use, shows a walkway filmed from above in
+low-resolution grayscale; the anomalies are bicycles, skateboards and a small vehicle, and 82\% of its test frames
+are anomalous. We converted its official frame labels to the authors' format and score it in their multi-keyword
+mode with keywords \emph{bicycle, skateboarding, car}.
+
+\paragraph{Challenging subsets.} To expose the baseline's limits we group the C-ShT events into \emph{small objects},
+\emph{motion events} (defined over time) and a \emph{control} group, and add three \textbf{stress tests} made from
+Ped2 with \texttt{tools/make\_stress.py} (deterministic): \emph{low light} (gamma 2.0, half brightness, sensor noise
+$\sigma{=}4$), \emph{noise} (Gaussian, $\sigma{=}25$ on 0--255) and \emph{low resolution} ($3\times$ downscaled to
+$120\times80$, then upscaled). They imitate a night-time camera, a cheap or heavily compressed one, and a distant one.
+Labels are unchanged. No augmentation is used, since nothing is trained.
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Failure Analysis and Limitation Exploration}
+\label{sec:failure}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lccc}
+\toprule
+Setting & Key frame & Fixed & Default \\
+\midrule
+\multicolumn{4}{l}{\emph{C-Avenue (5 events)}}\\
+Paper, 16-bit & 78.0 & -- & 87.0 \\
+Ours, 4-bit & 76.3 & 76.8 & 80.4 \\
+Ours, 8-bit & 78.6 & 76.8 & 81.4 \\
+\midrule
+\multicolumn{4}{l}{\emph{C-ShT (11 events)}}\\
+Paper, 16-bit & 89.0 & -- & 90.2 \\
+Ours, 4-bit & 74.8 & 74.2 & 76.9 \\
+\midrule
+\multicolumn{4}{l}{\emph{UCSD Ped2 (new dataset)}}\\
+Ours, 4-bit & 67.9 & 82.0 & 84.6 \\
+Ours, 8-bit & 87.6 & 84.4 & 87.6 \\
+\bottomrule
+\end{tabular}
+\caption{The baseline (AnyAnomaly), micro AUROC (\%). \emph{Key frame}: no context images. \emph{Fixed}: paper's
+weights. \emph{Default}: authors' evaluation, which tunes weights and $\sigma$ on the test labels.}
+\label{tab:repro}
+\end{table}
+
+\subsection{Reproduction}
+Table~\ref{tab:repro} shows the baseline. On \textbf{C-Avenue} the key frame alone reproduces the paper (78.6 at 8-bit
+vs.\ 78.0). The context images, which add nine points in the paper, add three for us; the gap lies in \emph{too close}
+and \emph{dancing}, the two events where the paper's own ablation shows the temporal grid doing the work. On
+\textbf{C-ShT} even the key frame falls short (74.8 vs.\ 89.0), which we attribute mainly to precision: only 4-bit
+fitted the 11-hour run time, and 8-bit raised the key frame by 2.3 points on C-Avenue and by 19.7 on Ped2.
+
+\subsection{Where the baseline fails}
+\paragraph{Small or distant objects.} On C-ShT the small-object events average 70.0 (fixed weights) and
+skateboarding is at chance: the key frame and position context score 0 on all 36{,}288 frames.
+\paragraph{Events defined by motion.} Running, loitering and fighting average 55.6, close to chance; loitering scores
+42.3, below it.
+\paragraph{Domain shift (Ped2).} At 8-bit the method transfers (87.6 with no changes, above our C-Avenue result), but
+the context step adds nothing (87.6 with and without it) and lowers the fixed-weight score to 84.4.
+\paragraph{Low precision.} At 4-bit the Ped2 key frame falls to 67.9 and the position crop never scores above 0 on
+any of its 1{,}896 frames.
+\paragraph{Degraded cameras.} Low light hurts the baseline most: its key frame alone falls from 87.6 to 70.1, and the fused score from 84.4 to 82.1. Heavy noise lowers the fused score to 82.4. Low resolution, unexpectedly, does not hurt: the baseline scores 88.2, above its clean result, so we do not count it as a failure case (Table~\ref{tab:main}).
+
+\subsection{Root cause}
+The common factor is the context images. Both are cut from the key frame \emph{shrunk to $240\times240$}. Measured
+over the YOLO detections in all C-ShT test videos, the median object in that image is a person of
+$9\times40$\,px, a bicycle of $10\times23$, a car of $9\times16$ and a skateboard of $7\times6$ pixels. The WinCLIP map
+then highlights a large blurred region, and the fixed 40--120\,px window of the temporal grid often shows empty
+pavement (Figure~\ref{fig:context}, top). The LVLM sees nothing and answers 0: the authors' position context scores
+above zero on \textbf{0.0\%} of frames for 7 of the 11 C-ShT events (at most 1.2\%, for bicycle), so with fixed
+weights its 0.3 share of the score carries no information. The key frame works; the images built from it do not show
+the model what matters. Motion events are hurt for the same reason: a grid of empty windows cannot show who is running.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/context.png}
+\caption{Visual failure example and fix, on real C-ShT test segments; the model's score for each image is in
+brackets. Top: a car on the walkway; the baseline's context images miss or blur the car and score 0, our crops show it
+and score 0.9. Bottom: a remaining failure; our crops show the skateboarder clearly, but the 4-bit model still
+answers 0.}
+\label{fig:context}
+\end{figure*}
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Proposed Solution: Object-Centric Context}
+\label{sec:improve}
+
+\paragraph{Rationale.} Of the possible strategies, fine-tuning or adapters would need labelled anomaly videos and
+would remove the zero-shot property that makes C-VAD useful, and retrieval does not address what the model sees. The
+diagnosis points at the \emph{input}: the model needs to see the object at full resolution, and its movement. Object-
+centric anomaly detection~\cite{objectcentric,ssmtl} showed that anomalies are usually tied to one object; we use a
+pretrained detector and tracker to choose \emph{what to show} the frozen LVLM. Key-frame selection, prompts, model,
+fusion weights and evaluation stay exactly as in the baseline, so any difference is due to the context images.
+
+\paragraph{Design.}
+\begin{enumerate}\setlength\itemsep{0pt}
+\item \textbf{Track.} YOLO11m (COCO, confidence 0.25, input 960\,px, so 20--40\,px people are found) with ByteTrack
+follows every object through each video. Tracks are computed once per video and cached.
+\item \textbf{Choose the object.} For each segment and keyword, the candidates are the objects in the key frames. If
+the keyword names a detector class (\emph{bicycle}, \emph{car}, \emph{motorcycle}, \emph{skateboarding}$\to$skateboard,
+\emph{hand truck}$\to$truck) only those are candidates; otherwise all objects are. The candidate whose crop CLIP matches
+best with the keyword is chosen. A bicycle, skateboard or motorcycle box is merged with a person box covering more
+than a third of it, so the rider is included (but not a pedestrian passing by).
+\item \textbf{Position context.} A crop of the full-resolution key frame centred on the object, twice its size (at
+least 64\,px), resized to $448\times448$.
+\item \textbf{Temporal context.} The same track in the four key frames, cropped at one fixed zoom (twice the
+object's largest size over the four frames, so its movement and pose stay comparable), as a $2\times2$ grid of
+$224$\,px tiles. If the track is missing in a frame, the nearest frame within 12 that has it is used.
+\item \textbf{Fallback.} If nothing is detected, the authors' two images are used.
+\end{enumerate}
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Implementation Details}
+\label{sec:impl}
+
+\paragraph{Hardware and model.} The authors used a 24\,GB RTX 3090 with vLLM at 16-bit. We use an 8\,GB RTX 5050
+laptop GPU, on which vLLM does not fit, so Qwen2.5-VL-3B-Instruct runs through Hugging Face transformers in 4-bit NF4
+(13.6\,FPS) or 8-bit LLM.int8() (4.7\,GB, 4.0\,FPS), with greedy decoding (the authors' sampling settings are greedy in
+practice). Images keep their native resolution. Software: PyTorch 2.11 (CUDA 12.8), transformers, bitsandbytes,
+Ultralytics 8.4.200.
+
+\paragraph{Code.} The authors' repository is used unmodified as a submodule; our runner replaces only the LVLM backend
+and, with one flag (\texttt{--context tracked}), the context-generation function. The improvement is a separate
+module of about 220 lines (\texttt{core/object\_context.py}). Every LVLM answer is checkpointed, so a stopped run
+resumes from the segment it stopped on with identical results. All per-frame scores are saved, and every table in
+this report is recomputed from them by one script (\texttt{tools/compare.py}) without a GPU.
+
+\paragraph{Cost.} We measured the added cost on our GPU. The detector and tracker run at 44\,FPS (YOLO11m at 960\,px), against 13.6\,FPS for the 4-bit LVLM; building our context images is faster than building the authors' (0.08 vs.\ 0.41\,s per segment); so the end-to-end time per 24-frame segment rises by about 10\% (from about 2.2 to 2.4\,s, measured in the demo). The improved system used its own crops in 97.4\% of C-ShT segments and fell back to the
+authors' images in 2.6\%.
+
+\paragraph{Demo.} A web application (Gradio) runs both systems side by side on a curated failure-case clip or on an
+uploaded video with typed events, and shows the score curves against the ground truth, the per-segment scores and
+the model's reasons, and the exact images each system showed the model (Section~\ref{sec:demo}).
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Experiments, Comparative Evaluation and Results}
+\label{sec:results}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+Set & Key & Base & Ours & Gain \\
+\midrule
+\multicolumn{5}{l}{\emph{Standard benchmarks}}\\
+C-ShT, 11 events (4-bit) & 74.8 & 74.2 & \textbf{84.6} & $+10.4$ \\
+UCSD Ped2 (8-bit) & 87.6 & 84.4 & \textbf{91.2} & $+6.8$ \\
+\midrule
+\multicolumn{5}{l}{\emph{Failure-case subsets}}\\
+C-ShT small objects & 67.2 & 70.0 & \textbf{85.1} & $+15.1$ \\
+C-ShT motion events & 59.0 & 55.6 & \textbf{67.2} & $+11.6$ \\
+C-ShT control events & 94.2 & 92.4 & \textbf{97.2} & $+4.9$ \\
+Ped2, 4-bit model & 67.9 & 82.0 & \textbf{83.3} & $+1.3$ \\
+\midrule
+\multicolumn{5}{l}{\emph{Stress tests (Ped2, 8-bit)}}\\
+Low light & 70.1 & 82.1 & \textbf{86.7} & $+4.6$ \\
+Noise ($\sigma{=}25$) & 85.1 & 82.4 & \textbf{87.3} & $+4.9$ \\
+Low resolution ($3\times$) & 85.8 & 88.2 & \textbf{90.9} & $+2.6$ \\
+\bottomrule
+\end{tabular}
+\caption{Baseline vs.\ improved, micro AUROC (\%), fixed weights, mean over the events of each set; full end-to-end
+runs of both systems. \emph{Key}: baseline key frame alone. Generated by \texttt{tools/compare.py}.}
+\label{tab:main}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+& Det. & \multicolumn{2}{c}{Fixed} & \multicolumn{2}{c}{Default} \\
+Event & only & Base & Ours & Base & Ours \\
+\midrule
+car & 85.9 & 72.6 & \textbf{91.0} & 76.1 & \textbf{94.1} \\
+bicycle & 96.7 & 80.6 & \textbf{93.0} & 85.0 & \textbf{96.2} \\
+motorcycle & 97.2 & 77.1 & \textbf{94.8} & 79.0 & \textbf{98.4} \\
+skateboarding & 78.7 & 49.8 & \textbf{61.7} & 50.0 & \textbf{63.2} \\
+hand truck & 48.4 & 99.9 & 100.0 & 100.0 & 100.0 \\
+falling & -- & 86.9 & \textbf{97.7} & 87.0 & \textbf{99.2} \\
+running & -- & 58.0 & \textbf{69.8} & 58.9 & \textbf{72.6} \\
+loitering & -- & 42.3 & \textbf{64.1} & 50.0 & \textbf{76.4} \\
+fighting & -- & 66.5 & 67.9 & 70.4 & 70.4 \\
+jumping & -- & 92.0 & 91.9 & 92.3 & 93.4 \\
+throwing & -- & 90.7 & \textbf{99.4} & 97.7 & 99.4 \\
+\midrule
+\textbf{Mean} & -- & 74.2 & \textbf{84.6} & 76.9 & \textbf{87.6} \\
+\bottomrule
+\end{tabular}
+\caption{C-ShT per event, 4-bit, micro AUROC (\%). Key-frame scores are bit-identical in both runs (mean 74.8), so
+each difference is due to the context images. \emph{Det.\ only}: YOLO confidence for the class the keyword names, no
+LVLM (--: no such class; hand truck matched to COCO ``truck'').}
+\label{tab:cshT}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/cshT_types.png}
+\caption{C-ShT per event with fixed weights: baseline (orange) vs.\ ours (blue).}
+\label{fig:types}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/stress.png}
+\caption{The same Ped2 segment (Test001, a cyclist) under each stress condition. Middle: the baseline's position context; right: ours. Both systems were run live (8-bit) on exactly these images; the number is the model's score for each image and the keyword it scored highest.}
+\label{fig:stress}
+\end{figure}
+
+\paragraph{Main comparison.} Table~\ref{tab:main} compares the two systems end to end on every set. On C-ShT the mean
+rises from 74.2 to 84.6 with fixed weights (and from 76.9 to 87.6 with the authors' evaluation, close to the paper's
+90.2 for the 16-bit model). The gain is largest where the failure analysis located the problem: $+15.1$ on small
+objects and $+11.6$ on motion events, against $+4.9$ on the control group, where the baseline was already strong. On
+Ped2 the full run rises from 84.4 to 91.2. Under the stress tests the improved system stays ahead in every condition: $+4.6$ in low light, $+4.9$ under noise and $+2.6$ at low resolution. It degrades too (from 91.2 clean to 86.7 in low light), but its worst stress result is still above the baseline's clean result. Figure~\ref{fig:stress} shows why: in every condition our crop still shows the cyclist and scores 0.5--0.8, while the baseline's position image scores 0. At 4-bit on Ped2 the gain is small ($+1.3$): when the quantized
+model cannot recognise the objects, better crops help little.
+
+\paragraph{Per event and qualitative.} Table~\ref{tab:cshT} and Figure~\ref{fig:types} give the C-ShT events. The
+largest gains are car ($+18.4$), motorcycle ($+17.7$), bicycle ($+12.4$), running ($+11.8$) and falling ($+10.8$);
+Figure~\ref{fig:context} shows a typical case. The position context now scores above zero on 1.3--5.7\% of frames for
+car, bicycle and motorcycle, against 0.0--1.2\% before (skateboarding stays at 0). Per video, the improved system has a higher AUROC on 26 bicycle
+videos (worse on 6), 10 running (2), 5 motorcycle (1) and 4 car videos (3).
+
+\paragraph{Ablation 1: the context images alone.} The two C-ShT runs have bit-identical key-frame scores (a C-ShT key
+frame is the longest input in the batch, so it is never padded), so the C-ShT gains are due to the context images
+alone. On Ped2 the larger context images change the batch padding of the smaller key frame and shift its scores
+slightly; combining the baseline's key-frame scores with our context scores (the \emph{hybrid}) gives 91.5 at 8-bit
+and 84.3 at 4-bit, close to the full runs (91.2, 83.3).
+
+\paragraph{Ablation 2: is it just the detector?} We score each frame by YOLO's confidence for the class the keyword
+names, with the same smoothing and AUROC (Table~\ref{tab:cshT}, first column). For events that \emph{are} a detector
+class the detector alone is strong: it matches our method on bicycle and motorcycle, beats it on skateboarding (78.7
+vs.\ 61.7), where the 4-bit model still answers 0 on clear crops, and reaches 88.3 on Ped2. Our method is ahead on car
+and on Ped2 (91.2). The LVLM is needed where no class exists: hand truck (COCO ``truck'' gives 48.4, chance), falling,
+running and jumping. There our context scores fire far more often on anomalous frames than on normal ones: the share
+of anomalous frames among those with a non-zero score exceeds the base rate by $3.8$--$6.5\times$ for running,
+$13$--$36\times$ for falling, $14$--$24\times$ for jumping and $55$--$80\times$ for hand truck.
+
+\paragraph{Ablation 3: evaluation protocol.} The authors' default evaluation, which tunes the weights on the test
+labels, inflates both systems by 2--3 points (Table~\ref{tab:cshT}); the gain holds under both protocols ($+10.4$
+fixed, $+10.7$ default).
+
+\subsection{Live demonstration}
+\label{sec:demo}
+The demo (\texttt{python -m demo.app}, Figure~\ref{fig:demo}) runs both systems on the same clip at the same time
+and shows the score curves, the per-segment scores with the model's one-sentence reasons, and the exact images each
+system showed the model. On the curated C-ShT failure cases (4-bit, as in our C-ShT runs) the clip AUROC goes from
+50.0 to 91.4 for a car on the walkway (01\_0136), 50.0 to 100 for a distant bicycle (01\_0162), 77.0 to 100 for a
+motorcycle (10\_0042) and 50.0 to 99.0 for running (01\_0028); a skateboarding clip (01\_0015, 50.0 for both) is
+included as an honest remaining failure. A replay tab shows any full test video from the saved scores, including
+the 8-bit stress tests: for example low-light Test006 goes from 21.8 to 87.3 and noisy Test004 from 72.6 to 100,
+while noisy Test006 and Test012 get worse.
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/demo.png}
+\caption{The live demo on C-ShT 01\_0136 (``car'', 4-bit): score curves against the ground truth (gray), and the images each system showed the model. AUROC on this clip: baseline 50.0, ours 91.4.}
+\label{fig:demo}
+\end{figure*}
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Discussion, Trade-offs and Remaining Limitations}
+\label{sec:discussion}
+
+\paragraph{What the gain depends on.} The improvement is largest when the anomaly is a visible object or person that
+the baseline's downscaled images lose, and small when the model itself is the bottleneck (4-bit Ped2, skateboarding).
+It costs nothing in training and keeps the zero-shot property: the user still only types the event.
+
+\paragraph{Trade-offs.} (i) \emph{Compute}: a detector and tracker pass per video (about 0.55\,s per segment at 44\,FPS), cached and reusable for
+any later query; the LVLM cost per segment is unchanged. (ii) \emph{Dependence on the detector}: objects the detector
+misses fall back to the baseline's images (2.6\% of C-ShT segments), and for events without a class the object is
+chosen by CLIP among all detections, which can pick the wrong one in crowded scenes. (iii) \emph{Not every video
+improves}: 6 of 32 bicycle videos, 3 of 7 car videos, one clean Ped2 video (Test004, 100 $\to$ 74.6 per-video AUROC) and two noisy Ped2
+videos get worse, typically when a different, normal object is chosen for the crop.
+
+\paragraph{Remaining limitations.} Loitering gains $+21.8$, but the evidence is weak: our temporal grid fires on 26\%
+of loitering frames and 11\% of normal ones, and with almost no smoothing ($\sigma=1$) the gain is $48.1\to56.6$;
+loitering needs minutes of history that four frames from one second cannot show. Fighting is unchanged, because it
+involves two people and we crop one track. Skateboarding stays weak at 4-bit. Our model runs at 4/8-bit rather than
+the paper's 16-bit, C-ShT was run only at 4-bit, and the improvement was not run on C-Avenue. Ped2 is small (12
+videos) and 82\% anomalous.
+
+% ---------------------------------------------------------------------------------------------------------------
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+AnyAnomaly can be reproduced on an 8\,GB GPU, and its zero-shot key-frame scoring transfers to a new dataset. Our
+systematic tests show where it fails, on small or distant objects, motion events, low precision and degraded cameras,
+and trace the failure to one cause: context images cut from a heavily downscaled frame. Rebuilding them around
+tracked objects, with no training, raises C-ShT from 74.2 to 84.6 and Ped2 from 84.4 to 91.2 micro AUROC with fixed
+weights, with the largest gains exactly on the failure cases. A detector alone already handles anomalies that are
+object classes; the combination extends detection to events a detector cannot name. Future work: multi-object crops
+for interactions such as fighting, a longer temporal context for loitering, an open-vocabulary detector so that any
+typed object can be cropped, and running the model at 16-bit.
+
+\paragraph{Code and data.} Code, the stress-test split, saved scores, logs and track caches are submitted with this
+report; the repository README explains how to reproduce every number.
+
+{\small
+\begin{thebibliography}{99}\setlength\itemsep{1pt}
+\bibitem{anyanomaly} S.~Ahn, Y.~Jo, K.~Lee, S.~Kwon, I.~Hong, and S.~Park.
+AnyAnomaly: Zero-shot customizable video anomaly detection with LVLM.
+In \emph{WACV}, 2026. arXiv:2503.04504.
+\bibitem{qwen25vl} S.~Bai, K.~Chen, X.~Liu, J.~Wang, W.~Ge, S.~Song, K.~Dang, P.~Wang, et~al.
+Qwen2.5-VL technical report. arXiv:2502.13923, 2025.
+\bibitem{hasan} M.~Hasan, J.~Choi, J.~Neumann, A.~K.~Roy-Chowdhury, and L.~S.~Davis.
+Learning temporal regularity in video sequences. In \emph{CVPR}, 2016.
+\bibitem{shanghaitech} W.~Liu, W.~Luo, D.~Lian, and S.~Gao.
+Future frame prediction for anomaly detection -- a new baseline. In \emph{CVPR}, 2018.
+\bibitem{sultani} W.~Sultani, C.~Chen, and M.~Shah. Real-world anomaly detection in surveillance videos.
+In \emph{CVPR}, 2018.
+\bibitem{objectcentric} R.~T.~Ionescu, F.~S.~Khan, M.-I.~Georgescu, and L.~Shao.
+Object-centric auto-encoders and dummy anomalies for abnormal event detection in video. In \emph{CVPR}, 2019.
+\bibitem{ssmtl} M.-I.~Georgescu, A.~B\u{a}rb\u{a}l\u{a}u, R.~T.~Ionescu, F.~S.~Khan, M.~Popescu, and M.~Shah.
+Anomaly detection in video via self-supervised and multi-task learning. In \emph{CVPR}, 2021.
+\bibitem{clip} A.~Radford, J.~W.~Kim, C.~Hallacy, A.~Ramesh, G.~Goh, S.~Agarwal, G.~Sastry, A.~Askell, P.~Mishkin,
+J.~Clark, G.~Krueger, and I.~Sutskever.
+Learning transferable visual models from natural language supervision. In \emph{ICML}, 2021.
+\bibitem{winclip} J.~Jeong, Y.~Zou, T.~Kim, D.~Zhang, A.~Ravichandran, and O.~Dabeer.
+WinCLIP: Zero-/few-shot anomaly classification and segmentation. In \emph{CVPR}, 2023.
+\bibitem{lavad} L.~Zanella, W.~Menapace, M.~Mancini, Y.~Wang, and E.~Ricci.
+Harnessing large language models for training-free video anomaly detection. In \emph{CVPR}, 2024.
+\bibitem{bytetrack} Y.~Zhang, P.~Sun, Y.~Jiang, D.~Yu, F.~Weng, Z.~Yuan, P.~Luo, W.~Liu, and X.~Wang.
+ByteTrack: Multi-object tracking by associating every detection box. In \emph{ECCV}, 2022.
+\bibitem{yolo11} G.~Jocher and J.~Qiu. Ultralytics YOLO11. \url{https://github.com/ultralytics/ultralytics}, 2024.
+\bibitem{coco} T.-Y.~Lin, M.~Maire, S.~Belongie, J.~Hays, P.~Perona, D.~Ramanan, P.~Doll\'ar, and C.~L.~Zitnick.
+Microsoft COCO: Common objects in context. In \emph{ECCV}, 2014.
+\bibitem{avenue} C.~Lu, J.~Shi, and J.~Jia. Abnormal event detection at 150 FPS in MATLAB. In \emph{ICCV}, 2013.
+\bibitem{ucsd} V.~Mahadevan, W.~Li, V.~Bhalodia, and N.~Vasconcelos.
+Anomaly detection in crowded scenes. In \emph{CVPR}, 2010.
+\bibitem{qlora} T.~Dettmers, A.~Pagnoni, A.~Holtzman, and L.~Zettlemoyer.
+QLoRA: Efficient finetuning of quantized LLMs. In \emph{NeurIPS}, 2023.
+\bibitem{llmint8} T.~Dettmers, M.~Lewis, Y.~Belkada, and L.~Zettlemoyer.
+LLM.int8(): 8-bit matrix multiplication for transformers at scale. In \emph{NeurIPS}, 2022.
+\end{thebibliography}
+}
+\end{document}

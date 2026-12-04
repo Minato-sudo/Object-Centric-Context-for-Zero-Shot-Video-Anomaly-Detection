@@ -1,0 +1,11 @@
+too_close: running (log: results/benchmark_8bit/logs/avenue_too_close.log)
+best auc: 0.6370
+dancing: running (log: results/benchmark_8bit/logs/avenue_dancing.log)
+best auc: 0.6411
+running: running (log: results/benchmark_8bit/logs/avenue_running.log)
+best auc: 0.8800
+throwing: running (log: results/benchmark_8bit/logs/avenue_throwing.log)
+best auc: 0.9123
+bicycle: running (log: results/benchmark_8bit/logs/avenue_bicycle.log)
+best auc: 0.9999
+done: too_close dancing running throwing bicycle

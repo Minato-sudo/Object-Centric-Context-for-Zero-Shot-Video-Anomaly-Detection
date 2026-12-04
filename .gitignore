@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pt
+videos/
+node_modules/
+demo/cache/
+demo_server.log
+results/cache/
+# full run logs are 100-500 MB each; the per-frame scores (results/**/*.json) hold every number
+results/**/logs/*.log

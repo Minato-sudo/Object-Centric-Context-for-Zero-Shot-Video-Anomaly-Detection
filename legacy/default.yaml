@@ -1,0 +1,17 @@
+# Frozen settings for the Day 4 comparison. Tune k, conf and the threshold on
+# the --tune clips only, then do not change them.
+model_path: Qwen/Qwen2.5-VL-3B-Instruct
+quant: 4bit
+clip_length: 24
+weights: [0.6, 0.3, 0.1]   # key / position context / temporal context (paper, Avenue)
+target_recall: 0.9         # thresholds are the highest that reach this recall on tuning clips
+
+rules:
+  - a person climbing over a fence
+  - a person walking into a restricted area
+  - a vehicle entering a restricted area
+
+gate:
+  yolo_model: yolo11n.pt
+  conf: 0.4
+  k: 8                     # frames (of 24) a track's footpoint must be inside the ROI

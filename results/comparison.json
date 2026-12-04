@@ -1,0 +1,74 @@
+[
+ {
+  "name": "C-ShT (all 11 events)",
+  "type": "standard",
+  "condition": "clean",
+  "baseline_key": 74.8,
+  "baseline": 74.2,
+  "improved": 84.6
+ },
+ {
+  "name": "UCSD Ped2 (new dataset)",
+  "type": "standard",
+  "condition": "clean",
+  "baseline_key": 87.6,
+  "baseline": 84.4,
+  "improved": 91.2
+ },
+ {
+  "name": "C-ShT small objects",
+  "type": "failure-case",
+  "condition": "small / distant objects",
+  "baseline_key": 67.2,
+  "baseline": 70.0,
+  "improved": 85.1
+ },
+ {
+  "name": "C-ShT motion events",
+  "type": "failure-case",
+  "condition": "defined over time",
+  "baseline_key": 59.0,
+  "baseline": 55.6,
+  "improved": 67.2
+ },
+ {
+  "name": "C-ShT other events",
+  "type": "failure-case",
+  "condition": "control group",
+  "baseline_key": 94.2,
+  "baseline": 92.4,
+  "improved": 97.2
+ },
+ {
+  "name": "UCSD Ped2, 4-bit",
+  "type": "failure-case",
+  "condition": "low model precision",
+  "baseline_key": 67.9,
+  "baseline": 82.0,
+  "improved": 83.3
+ },
+ {
+  "name": "Ped2 low light",
+  "type": "stress",
+  "condition": "gamma 2.0, half brightness, noise 4",
+  "baseline_key": 70.1,
+  "baseline": 82.1,
+  "improved": 86.7
+ },
+ {
+  "name": "Ped2 noise",
+  "type": "stress",
+  "condition": "Gaussian noise, sigma 25",
+  "baseline_key": 85.1,
+  "baseline": 82.4,
+  "improved": 87.3
+ },
+ {
+  "name": "Ped2 low resolution",
+  "type": "stress",
+  "condition": "3x downscaled (120x80)",
+  "baseline_key": 85.8,
+  "baseline": 88.2,
+  "improved": 90.9
+ }
+]
