@@ -1,0 +1,11 @@
+bicycle: running (log: results/benchmark/logs/avenue_bicycle.log)
+best auc: 1.0000
+running: running (log: results/benchmark/logs/avenue_running.log)
+best auc: 0.8479
+throwing: running (log: results/benchmark/logs/avenue_throwing.log)
+best auc: 0.9514
+too_close: running (log: results/benchmark/logs/avenue_too_close.log)
+best auc: 0.5309
+dancing: running (log: results/benchmark/logs/avenue_dancing.log)
+best auc: 0.6909
+all 5 types done

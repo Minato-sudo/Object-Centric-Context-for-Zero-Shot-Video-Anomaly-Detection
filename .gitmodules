@@ -1,0 +1,3 @@
+[submodule "third_party/Paper-AnyAnomaly"]
+	path = third_party/Paper-AnyAnomaly
+	url = https://github.com/SkiddieAhn/Paper-AnyAnomaly.git

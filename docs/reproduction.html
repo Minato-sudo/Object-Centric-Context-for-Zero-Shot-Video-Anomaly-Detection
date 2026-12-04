@@ -1,0 +1,342 @@
+<title>AnyAnomaly Reproduction</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,650&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a single reading column of a lab report; tables and the chart may run wider inside their own scrollers. */
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --ink:#1b2230; --ink-2:#4a5466; --muted:#6c7586; --rule:#dde1e8;
+  --accent:#2a78d6; --series-full:#2a78d6; --series-key:#eb6834;
+  --good:#1f7a43; --warn:#9a5a00; --pending-bg:#eef1f6;
+  --display:"Literata",Georgia,"Times New Roman",serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#14171c; --surface:#1b1f26; --ink:#eceef2; --ink-2:#b9c0cc; --muted:#8d95a3; --rule:#2c323c;
+  --accent:#5598e7; --series-full:#3987e5; --series-key:#d95926;
+  --good:#5cc187; --warn:#e0a54a; --pending-bg:#232933; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#14171c; --surface:#1b1f26; --ink:#eceef2; --ink-2:#b9c0cc; --muted:#8d95a3; --rule:#2c323c;
+  --accent:#5598e7; --series-full:#3987e5; --series-key:#d95926;
+  --good:#5cc187; --warn:#e0a54a; --pending-bg:#232933; color-scheme:dark}
+
+body{background:var(--bg);color:var(--ink);font:400 16px/1.6 var(--body)}
+.wrap{max-width:780px;margin:0 auto;padding-block:48px 72px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex;flex-direction:column;gap:56px}
+h1,h2,h3{font-family:var(--display);font-weight:650;text-wrap:balance;margin:0;line-height:1.2}
+h1{font-size:clamp(1.9rem,4.5vw,2.6rem)}
+h2{font-size:1.45rem}
+h3{font-size:1.05rem;font-family:var(--body);font-weight:600}
+p{margin:0;max-width:66ch}
+a{color:var(--accent)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section{display:flex;flex-direction:column;gap:16px;min-width:0}
+.eyebrow{font:500 .75rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.lede{font-size:1.1rem;color:var(--ink-2)}
+.byline{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.9rem;color:var(--ink-2)}
+header{display:flex;flex-direction:column;gap:14px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* headline figures */
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.fig{background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.fig b{font:500 1.9rem/1.1 var(--mono);font-variant-numeric:tabular-nums}
+.fig span{font-size:.85rem;color:var(--ink-2)}
+.fig.ours b{color:var(--accent)}
+
+/* claims */
+.claims{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.claims li{display:grid;grid-template-columns:5.5rem 1fr;gap:12px;align-items:baseline}
+.claims .num{font-size:1.05rem;font-weight:500;text-align:right}
+.src{color:var(--muted);font-size:.85rem}
+
+/* pipeline */
+.steps{list-style:none;margin:0;padding:0;counter-reset:s;display:flex;flex-direction:column;gap:12px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:2rem 1fr;gap:12px}
+.steps li::before{content:counter(s);font:500 .85rem/1.9 var(--mono);color:var(--muted);text-align:right}
+.steps b{font-weight:600}
+
+/* tables */
+.tscroll{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--rule);white-space:nowrap}
+th{font-weight:600;color:var(--ink-2);font-size:.8rem;vertical-align:bottom}
+td.n,th.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+tr.mean td{font-weight:600;background:var(--pending-bg)}
+td.lo{color:var(--warn)}
+.cap{font-size:.85rem;color:var(--muted);max-width:66ch}
+
+/* chart */
+.chart{position:relative;background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:16px;overflow-x:auto}
+.chart svg{display:block;width:100%;min-width:520px;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:.85rem;color:var(--ink-2);margin-bottom:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font:500 .8rem/1.3 var(--body);padding:6px 8px;border-radius:4px;white-space:nowrap}
+
+.findings{margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:10px;max-width:66ch}
+.chip{display:inline-block;font:500 .72rem/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;padding:5px 7px;border-radius:4px;border:1px solid var(--rule);color:var(--ink-2);background:var(--pending-bg)}
+.chip.done{color:var(--good);border-color:currentColor;background:transparent}
+.todo{display:flex;flex-direction:column;gap:12px}
+.todo div{display:grid;grid-template-columns:6.5rem 1fr;gap:12px;align-items:baseline}
+pre{margin:0;font:400 .8rem/1.55 var(--mono);background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:14px;overflow-x:auto}
+footer{font-size:.85rem;color:var(--muted);border-top:1px solid var(--rule);padding-top:20px}
+@media (max-width:520px){.claims li{grid-template-columns:4.5rem 1fr}.todo div{grid-template-columns:1fr;gap:4px}}
+</style>
+
+<div class="wrap">
+
+<header>
+  <span class="eyebrow">Paper reproduction · Computer Vision, Fall 2026 · Group G-22</span>
+  <h1>AnyAnomaly: Zero-Shot Customizable Video Anomaly Detection with LVLM</h1>
+  <p class="lede">Ahn, Jo, Lee, Kwon, Hong and Park. WACV 2026. We re-ran the authors' own code on the C-Avenue benchmark on an 8&nbsp;GB laptop GPU and compare our numbers with the ones the paper reports.</p>
+  <div class="byline">
+    <span>Muhammad Talha Arshad (i232548) · Zain Shahid (i232582) · Sanaullah Farooqi (i232594)</span>
+    <a href="https://arxiv.org/abs/2503.04504">arXiv 2503.04504</a>
+    <a href="https://github.com/SkiddieAhn/Paper-AnyAnomaly">Authors' code (commit ec7e9fc)</a>
+  </div>
+</header>
+
+<section aria-labelledby="h-head">
+  <h2 id="h-head">The result in one line</h2>
+  <p>On C-Avenue, without the context images, our model scores the same as the paper's. With the full method we reach <b class="num">81.4</b> micro AUROC, against the paper's <b class="num">87.0</b> for the same model. On C-ShT we reach <b class="num">76.9</b> against <b class="num">90.2</b>, and <b class="num">87.6</b> with our object-centric context images (<a href="#h-imp">Improvement</a>).</p>
+  <div class="figs">
+    <div class="fig"><b>87.0</b><span>Paper, Qwen2.5-VL-3B, full method (Table S4)</span></div>
+    <div class="fig ours"><b>81.4</b><span>Ours, same model in 8-bit, full method</span></div>
+    <div class="fig"><b>78.0</b><span>Paper, without context images</span></div>
+    <div class="fig ours"><b>78.6</b><span>Ours, without context images</span></div>
+  </div>
+</section>
+
+<section aria-labelledby="h-claims">
+  <h2 id="h-claims">What the paper claims</h2>
+  <p>Ordinary video anomaly detectors learn what "normal" looks like in one scene and have to be retrained for each new camera. AnyAnomaly lets a user type the event they care about, such as "bicycle" or "fighting", and scores every video segment for that event with a large vision-language model. Nothing is trained or fine-tuned. The authors call this customizable video anomaly detection (C-VAD) and built two benchmarks for it, C-ShT and C-Avenue, from existing datasets.</p>
+  <ul class="claims">
+    <li><span class="num">90.27</span><span>micro AUROC on C-Avenue with Chat-UniVi 7B <span class="src">Table 2</span></span></li>
+    <li><span class="num">85.72</span><span>micro AUROC on C-ShT with Chat-UniVi 7B <span class="src">Table 1</span></span></li>
+    <li><span class="num">87.0</span><span>C-Avenue with Qwen2.5-VL-3B, the model we use (88.1 when run with vLLM) <span class="src">Table S4</span></span></li>
+    <li><span class="num">78.0</span><span>the same Qwen2.5-VL-3B without the context images, so context adds about 9 points <span class="src">Table S4</span></span></li>
+    <li><span class="num">74.5 / 80.7</span><span>state of the art on the UBnormal and UCF-Crime anomaly benchmarks <span class="src">Table 5</span></span></li>
+    <li><span class="num">11.18</span><span>frames per second for Qwen2.5-VL-3B on an RTX 3090 (34.78 with vLLM) <span class="src">Table S4</span></span></li>
+  </ul>
+</section>
+
+<section aria-labelledby="h-how">
+  <h2 id="h-how">How the method works</h2>
+  <ol class="steps">
+    <li><span><b>Split the video into 24-frame segments.</b> Each segment gets one anomaly score.</span></li>
+    <li><span><b>Pick a key frame.</b> CLIP compares every frame with the user's text and keeps the closest match, plus four frames spread across the segment.</span></li>
+    <li><span><b>Build two context images.</b> Position context crops the key frame to the region CLIP finds most relevant (WinCLIP attention at three window sizes). Temporal context tiles the four frames into a 2&times;2 grid so the model can see motion.</span></li>
+    <li><span><b>Ask the vision-language model.</b> Each of the three images goes to the model with the same prompt: does this image contain the event, scored 0 to 1, with a one-sentence reason.</span></li>
+    <li><span><b>Fuse and smooth.</b> The three scores are combined with weights 0.6 / 0.3 / 0.1 for key frame, position and temporal context, then smoothed over time with a Gaussian filter.</span></li>
+  </ol>
+</section>
+
+<section aria-labelledby="h-setup">
+  <h2 id="h-setup">Their setup and ours</h2>
+  <div class="tscroll"><table>
+    <thead><tr><th></th><th>Paper</th><th>Ours</th></tr></thead>
+    <tbody>
+      <tr><td>Code, prompts, labels, evaluation</td><td>Authors' repository</td><td>Same, unmodified (git submodule)</td></tr>
+      <tr><td>Model</td><td>Qwen2.5-VL-3B-Instruct</td><td>Qwen2.5-VL-3B-Instruct</td></tr>
+      <tr><td>Precision</td><td>bf16 (16-bit)</td><td>8-bit, and 4-bit as a second run</td></tr>
+      <tr><td>Inference engine</td><td>vLLM</td><td>Hugging Face transformers (vLLM does not fit in 8&nbsp;GB)</td></tr>
+      <tr><td>Decoding</td><td>temperature 0.1, top-p 0.001</td><td>greedy (same in practice)</td></tr>
+      <tr><td>Image resolution</td><td>native</td><td>native (checked: no image is resized)</td></tr>
+      <tr><td>GPU</td><td>RTX 3090, 24&nbsp;GB</td><td>RTX 5050 Laptop, 8&nbsp;GB</td></tr>
+      <tr><td>Speed</td><td class="num">11.18 FPS</td><td class="num">13.6 FPS (4-bit), 4.0 FPS (8-bit)</td></tr>
+    </tbody>
+  </table></div>
+  <p class="cap">Precision is the only real difference. The full 16-bit model needs about 7.5&nbsp;GB for its weights alone, so 8-bit is the closest setting that runs on this card (4.7&nbsp;GB peak).</p>
+</section>
+
+<section aria-labelledby="h-chart">
+  <h2 id="h-chart">C-Avenue: paper vs. reproduction</h2>
+  <p>Each row shows the score without context images and with the full method. The line between them is what the context images add.</p>
+  <div class="chart" id="chart">
+    <div class="legend" aria-hidden="true">
+      <span><i style="background:var(--series-key)"></i>Key frame only (no context)</span>
+      <span><i style="background:var(--series-full)"></i>Full method</span>
+    </div>
+    <svg id="dumbbell" viewBox="0 0 720 250" role="img" aria-label="Dot plot of C-Avenue micro AUROC. Paper transformers 78.0 to 87.0. Paper vLLM 78.3 to 88.1. Ours 4-bit 76.3 to 80.4. Ours 8-bit 78.6 to 81.4."></svg>
+    <div class="tip" id="tip" hidden></div>
+  </div>
+  <p class="cap">Micro AUROC in percent, mean over the five C-Avenue event types. "Full method" uses the authors' default evaluation, which picks the fusion weights and smoothing on the test labels. Our key-frame-only number is the "Original Score Results" line printed by the authors' script.</p>
+</section>
+
+<section aria-labelledby="h-types">
+  <h2 id="h-types">Per event type</h2>
+  <p>The paper does not list per-type scores for Qwen2.5-VL-3B, so the first column is its main model, Chat-UniVi 7B. Use it as a reference for which events are hard, not as a target.</p>
+  <div class="tscroll"><table>
+    <thead><tr>
+      <th>Event</th><th class="n">Paper<br>Chat-UniVi 7B</th><th class="n">Ours 4-bit<br>default eval</th><th class="n">Ours 8-bit<br>default eval</th><th class="n">Ours 8-bit<br>fixed weights</th><th class="n">Ours 8-bit<br>key frame only</th>
+    </tr></thead>
+    <tbody>
+      <tr><td>bicycle</td><td class="n">100.0</td><td class="n">100.0</td><td class="n">100.0</td><td class="n">99.9</td><td class="n">99.9</td></tr>
+      <tr><td>running</td><td class="n">77.9</td><td class="n">84.8</td><td class="n">88.0</td><td class="n">86.3</td><td class="n">87.9</td></tr>
+      <tr><td>throwing</td><td class="n">89.8</td><td class="n">95.1</td><td class="n">91.2</td><td class="n">83.2</td><td class="n">91.2</td></tr>
+      <tr><td>too close</td><td class="n">91.8</td><td class="n lo">53.1</td><td class="n lo">63.7</td><td class="n lo">61.7</td><td class="n lo">50.0</td></tr>
+      <tr><td>dancing</td><td class="n">91.9</td><td class="n lo">69.1</td><td class="n lo">64.1</td><td class="n lo">52.6</td><td class="n lo">64.1</td></tr>
+      <tr class="mean"><td>Mean</td><td class="n">90.3</td><td class="n">80.4</td><td class="n">81.4</td><td class="n">76.8</td><td class="n">78.6</td></tr>
+    </tbody>
+  </table></div>
+  <p class="cap">Fixed weights means the paper's 0.6 / 0.3 / 0.1 and smoothing sigma 15 with no tuning on test labels. It is the fairest of our numbers.</p>
+</section>
+
+<section aria-labelledby="h-find">
+  <h2 id="h-find">What we found</h2>
+  <ul class="findings">
+    <li><b>On C-Avenue the base model reproduces.</b> Key frame only, we get 78.6 against the paper's 78.0 (78.3 with vLLM). On C-ShT it does not (see below).</li>
+    <li><b>The context images help us far less.</b> They add about 3 points for us and about 9 in the paper, and that difference is the whole gap.</li>
+    <li><b>The gap sits in two events, too close and dancing.</b> These are exactly the two where the paper's own ablation (Table 2) shows the temporal grid doing the work: too close goes from 61.5 to 91.8 and dancing from 76.6 to 91.9 once the 2&times;2 grid is added. For too close, our model never gave a single key frame a score above 0 across 12,168 frames, at either precision.</li>
+    <li><b>More precision moves us toward the paper.</b> Going from 4-bit to 8-bit lifts the mean from 80.4 to 81.4, and too close from 53.1 to 63.7. The full 16-bit model does not fit on this GPU, so we could not test the last step.</li>
+    <li><b>The default evaluation is optimistic.</b> The authors' script tunes the fusion weights and smoothing on the test labels. With the paper's fixed weights the mean drops from 81.4 to 76.8.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="h-sht">
+  <h2 id="h-sht">C-ShT: the paper's second benchmark</h2>
+  <p>ShanghaiTech has 13 campus scenes and 11 event types, which makes it the largest and most varied benchmark. We ran all 107 official test videos (40,791 frames), checked frame for frame against the authors' labels. Each type runs over the 96 single-event videos, as in the authors' script. Because a run takes about 11 hours, only 4-bit was run.</p>
+  <div class="tscroll"><table>
+    <thead><tr><th>Event</th><th class="n">Key frame only</th><th class="n">Fixed paper weights</th><th class="n">Authors' default eval</th></tr></thead>
+    <tbody>
+      <tr><td>hand truck</td><td class="n">100.0</td><td class="n">99.9</td><td class="n">100.0</td></tr>
+      <tr><td>throwing</td><td class="n">97.7</td><td class="n">90.7</td><td class="n">97.7</td></tr>
+      <tr><td>jumping</td><td class="n">92.1</td><td class="n">92.0</td><td class="n">92.3</td></tr>
+      <tr><td>falling</td><td class="n">87.0</td><td class="n">86.9</td><td class="n">87.0</td></tr>
+      <tr><td>bicycle</td><td class="n">74.6</td><td class="n">80.6</td><td class="n">85.0</td></tr>
+      <tr><td>motorcycle</td><td class="n">76.2</td><td class="n">77.1</td><td class="n">79.0</td></tr>
+      <tr><td>car</td><td class="n">68.1</td><td class="n">72.6</td><td class="n">76.1</td></tr>
+      <tr><td>fighting</td><td class="n">70.4</td><td class="n">66.5</td><td class="n">70.4</td></tr>
+      <tr><td>running</td><td class="n lo">57.9</td><td class="n lo">58.0</td><td class="n lo">58.9</td></tr>
+      <tr><td>skateboarding</td><td class="n lo">50.0</td><td class="n lo">49.8</td><td class="n lo">50.0</td></tr>
+      <tr><td>loitering</td><td class="n lo">48.6</td><td class="n lo">42.3</td><td class="n lo">50.0</td></tr>
+      <tr class="mean"><td>Mean, ours 4-bit</td><td class="n">74.8</td><td class="n">74.2</td><td class="n">76.9</td></tr>
+      <tr><td>Paper, Qwen2.5-VL-3B (Table S4)</td><td class="n">89.0</td><td class="n">&mdash;</td><td class="n">90.2</td></tr>
+    </tbody>
+  </table></div>
+  <p class="cap">Micro AUROC in percent. The paper does not list per-type scores for this model.</p>
+  <ul class="findings">
+    <li><b>Here the base model does not reproduce.</b> Key frame only, we get 74.8 against the paper's 89.0. Unlike C-Avenue, the gap is not in the context step alone.</li>
+    <li><b>Three events fail outright.</b> For skateboarding the model gave 0 on every key frame and crop across 36,288 frames, the same blind spot as too close on C-Avenue. Running and loitering are defined over time (speed, staying in place), which a single frame cannot show, and our temporal grid does not recover them.</li>
+    <li><b>Precision is the most likely cause.</b> This run is 4-bit. Moving to 8-bit raised the key-frame score by 2.3 points on C-Avenue and by 19.6 on Ped2, whose small, distant objects look like ShanghaiTech's. An 8-bit C-ShT run would take about 30 hours.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="h-ped2">
+  <h2 id="h-ped2">A dataset the paper does not use: UCSD Ped2</h2>
+  <p>To check that the method works beyond the authors' own benchmarks, we ran it unchanged on UCSD Ped2: a campus walkway filmed from above, where the anomalies are things that are not pedestrians, such as bikes, skateboards and a small vehicle. That is close to a perimeter-intrusion rule. The keywords were bicycle, skateboarding and car, and every segment takes its highest score across the three. Scores are checked against the official frame-level labels.</p>
+  <div class="tscroll"><table>
+    <thead><tr><th>Precision</th><th class="n">Key frame only</th><th class="n">Fixed paper weights</th><th class="n">Authors' default eval</th></tr></thead>
+    <tbody>
+      <tr><td>4-bit</td><td class="n lo">68.0</td><td class="n">82.0</td><td class="n">84.6</td></tr>
+      <tr class="mean"><td>8-bit</td><td class="n">87.6</td><td class="n">84.4</td><td class="n">87.6</td></tr>
+    </tbody>
+  </table></div>
+  <p class="cap">Micro AUROC in percent. 12 test videos, 2,010 frames, 82% of them anomalous. Same code, prompts and window sizes as the authors' ShanghaiTech setup; nothing was tuned on Ped2.</p>
+  <ul class="findings">
+    <li><b>The method transfers.</b> With no training and no changes it reaches 87.6 on a dataset the authors never tested.</li>
+    <li><b>Precision matters much more here.</b> Ped2 is low-resolution and grayscale with small objects. At 4-bit the key frame alone scores 68.0, and the position-context crop never scored above 0 on any frame. At 8-bit the key frame alone reaches 87.6.</li>
+    <li><b>Context images add nothing on Ped2 at 8-bit.</b> The key frame alone already gives the best score, which matches what we saw on C-Avenue: with a small model, the context step is the weak part of the method.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="h-imp">
+  <h2 id="h-imp">Improvement: context images built around tracked objects</h2>
+  <p>The reproduction points at the context step: on C-Avenue it adds +3 instead of the paper's +9, on Ped2 at 8-bit it adds nothing, and on C-ShT the events that fail are small objects and motion. The authors build both context images from the key frame shrunk to 240&times;240, where a distant person is a few pixels. We replaced only those two images and kept the key frames, prompts, model, fusion weights and evaluation the same.</p>
+  <ol class="steps">
+    <li><span><b>Track.</b> YOLO11m and ByteTrack follow every object through each test video.</span></li>
+    <li><span><b>Pick the object.</b> For each segment, an object whose class the keyword names (bicycle, car, skateboard&hellip;) if there is one, otherwise the object CLIP matches best. A bicycle, skateboard or motorcycle is cropped together with its rider.</span></li>
+    <li><span><b>Position context.</b> A full-resolution crop at twice the object's size, enlarged to 448&times;448.</span></li>
+    <li><span><b>Temporal context.</b> The same object followed through the four key frames at one zoom, as a 2&times;2 grid. Segments with no detection fall back to the authors' images.</span></li>
+  </ol>
+  <div class="figs">
+    <div class="fig"><b>74.2</b><span>C-ShT, authors' context, fixed weights</span></div>
+    <div class="fig ours"><b>84.6</b><span>C-ShT, our context, fixed weights</span></div>
+    <div class="fig"><b>84.4</b><span>Ped2 8-bit, authors' context, fixed weights</span></div>
+    <div class="fig ours"><b>91.5</b><span>Ped2 8-bit, our context, fixed weights</span></div>
+  </div>
+  <div class="tscroll"><table>
+    <thead><tr><th>Event (C-ShT, 4-bit)</th><th class="n">Detector only</th><th class="n">Authors' context, fixed</th><th class="n">Ours, fixed</th><th class="n">Authors' context, default</th><th class="n">Ours, default</th></tr></thead>
+    <tbody>
+      <tr><td>car</td><td class="n">85.9</td><td class="n">72.6</td><td class="n">91.0</td><td class="n">76.1</td><td class="n">94.1</td></tr>
+      <tr><td>bicycle</td><td class="n">96.7</td><td class="n">80.6</td><td class="n">93.0</td><td class="n">85.0</td><td class="n">96.2</td></tr>
+      <tr><td>motorcycle</td><td class="n">97.2</td><td class="n">77.1</td><td class="n">94.8</td><td class="n">79.0</td><td class="n">98.4</td></tr>
+      <tr><td>skateboarding</td><td class="n">78.7</td><td class="n lo">49.8</td><td class="n lo">61.7</td><td class="n lo">50.0</td><td class="n lo">63.2</td></tr>
+      <tr><td>hand truck</td><td class="n lo">48.4</td><td class="n">99.9</td><td class="n">100.0</td><td class="n">100.0</td><td class="n">100.0</td></tr>
+      <tr><td>falling</td><td class="n">&mdash;</td><td class="n">86.9</td><td class="n">97.7</td><td class="n">87.0</td><td class="n">99.2</td></tr>
+      <tr><td>running</td><td class="n">&mdash;</td><td class="n lo">58.0</td><td class="n">69.8</td><td class="n lo">58.9</td><td class="n">72.6</td></tr>
+      <tr><td>loitering</td><td class="n">&mdash;</td><td class="n lo">42.3</td><td class="n">64.1</td><td class="n lo">50.0</td><td class="n">76.4</td></tr>
+      <tr><td>fighting</td><td class="n">&mdash;</td><td class="n">66.5</td><td class="n">67.9</td><td class="n">70.4</td><td class="n">70.4</td></tr>
+      <tr><td>jumping</td><td class="n">&mdash;</td><td class="n">92.0</td><td class="n">91.9</td><td class="n">92.3</td><td class="n">93.4</td></tr>
+      <tr><td>throwing</td><td class="n">&mdash;</td><td class="n">90.7</td><td class="n">99.4</td><td class="n">97.7</td><td class="n">99.4</td></tr>
+      <tr class="mean"><td>Mean, 11 events</td><td class="n">&mdash;</td><td class="n">74.2</td><td class="n">84.6</td><td class="n">76.9</td><td class="n">87.6</td></tr>
+    </tbody>
+  </table></div>
+  <p class="cap">Micro AUROC in percent. Key-frame scores are identical in both runs (mean 74.8), so every difference comes from the context images. "Fixed" uses the paper's weights 0.6/0.3/0.1; "default" is the authors' evaluation, which tunes them on the test labels. "Detector only" scores each frame by YOLO's confidence for the class the keyword names; &mdash; means no such class. Hand truck is matched to COCO "truck".</p>
+  <ul class="findings">
+    <li><b>The context step now pays off.</b> With fixed weights, C-ShT goes from 74.2 to 84.6 (+10.4) and Ped2 at 8-bit from 84.4 to 91.5 (+7.1). With the authors' evaluation, C-ShT reaches 87.6, close to the paper's 90.2 for the full-precision model.</li>
+    <li><b>A detector alone is a strong baseline when the anomaly is a detector class.</b> It matches us on bicycle and motorcycle and beats us on skateboarding, where the 4-bit model still answers 0 on most crops. We are ahead on car and on Ped2 (88.3 for the detector alone).</li>
+    <li><b>The model earns its place where there is no class.</b> Hand truck, falling, running and jumping have no detector class. There our context scores fire far more often on anomalous frames than on normal ones (from about 4&times; for running to 80&times; for hand truck), and falling gains 10.8 and running 11.8.</li>
+    <li><b>Loitering gains only a little.</b> The temporal grid fires on 26% of loitering frames against 11% of normal ones. With almost no smoothing the AUC goes from 48.1 to 56.6; the paper's smoothing stretches that to 64.1 because loitering events are long. Loitering needs minutes of history that one 24-frame segment cannot show.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="h-next">
+  <h2 id="h-next">Status</h2>
+  <div class="todo">
+    <div><span class="chip done">Done</span><span>C-Avenue, all five event types, at 4-bit and 8-bit.</span></div>
+    <div><span class="chip done">Done</span><span>UCSD Ped2, a dataset the paper does not use, at 4-bit and 8-bit.</span></div>
+    <div><span class="chip done">Done</span><span>C-ShT, all 11 event types, at 4-bit.</span></div>
+    <div><span class="chip done">Done</span><span>Improvement: context images built around YOLO + ByteTrack objects, on C-ShT and Ped2, with a detector-only ablation.</span></div>
+  </div>
+</section>
+
+<section aria-labelledby="h-run">
+  <h2 id="h-run">How to re-run it</h2>
+  <pre>./tools/run_avenue.sh 8bit
+python -m core.run_benchmark --data_root ~/datasets --dataset avenue --type too_close \
+    --quant 8bit --out_dir results/benchmark_8bit \
+    --anomaly_detect False --grid_search False --alpha 0.6 --beta 0.3 --gamma 0.1 --sigma 15</pre>
+  <p class="cap">The first command scores every type and prints the authors' default evaluation. The second re-scores saved results with the paper's fixed weights, without running the model again.</p>
+</section>
+
+<footer>Paper numbers are taken from arXiv 2503.04504v4 (Tables 1, 2, 5 and S4). Our numbers come from <span class="num">results/benchmark_8bit</span>, <span class="num">results/benchmark</span> and <span class="num">results/benchmark_tracked</span> in the project repository; the ablation from <span class="num">tools/detector_only.py</span>.</footer>
+</div>
+
+<script>
+(function(){
+  const rows=[
+    {label:"Paper, transformers",key:78.0,full:87.0},
+    {label:"Paper, vLLM",key:78.3,full:88.1},
+    {label:"Ours, 4-bit",key:76.3,full:80.4},
+    {label:"Ours, 8-bit",key:78.6,full:81.4}
+  ];
+  const svg=document.getElementById("dumbbell"), tip=document.getElementById("tip"), box=document.getElementById("chart");
+  const NS="http://www.w3.org/2000/svg", L=170, W=500, lo=70, hi=95;
+  const x=v=>L+(v-lo)/(hi-lo)*W, y=i=>40+i*46;
+  const el=(t,a,p=svg)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
+  for(let t=lo;t<=hi;t+=5){
+    el("line",{x1:x(t),x2:x(t),y1:18,y2:214,stroke:"var(--rule)","stroke-width":1});
+    el("text",{x:x(t),y:236,"text-anchor":"middle",fill:"var(--muted)","font-size":12,"font-family":"var(--mono)"}).textContent=t;
+  }
+  rows.forEach((r,i)=>{
+    const ours=r.label.startsWith("Ours");
+    el("text",{x:L-16,y:y(i)+4,"text-anchor":"end",fill:"var(--ink)","font-size":13,"font-weight":ours?600:400,"font-family":"var(--body)"}).textContent=r.label;
+    el("line",{x1:x(r.key),x2:x(r.full),y1:y(i),y2:y(i),stroke:"var(--muted)","stroke-width":2});
+    [["key","Key frame only","var(--series-key)"],["full","Full method","var(--series-full)"]].forEach(([k,name,c])=>{
+      el("circle",{cx:x(r[k]),cy:y(i),r:6,fill:c,stroke:"var(--surface)","stroke-width":2});
+      const hit=el("circle",{cx:x(r[k]),cy:y(i),r:14,fill:"transparent",tabindex:0,"aria-label":`${r.label}, ${name}: ${r[k].toFixed(1)}`});
+      const show=()=>{const b=box.getBoundingClientRect(),s=svg.getBoundingClientRect(),sc=s.width/720;
+        tip.textContent=`${r.label} · ${name}: ${r[k].toFixed(1)}`;tip.hidden=false;
+        tip.style.left=(s.left-b.left+box.scrollLeft+x(r[k])*sc+10)+"px";tip.style.top=(s.top-b.top+y(i)*sc-34)+"px"};
+      hit.addEventListener("mouseenter",show);hit.addEventListener("focus",show);
+      hit.addEventListener("mouseleave",()=>tip.hidden=true);hit.addEventListener("blur",()=>tip.hidden=true);
+    });
+    el("text",{x:x(r.full)+12,y:y(i)+4,fill:"var(--ink-2)","font-size":12,"font-family":"var(--mono)"}).textContent=r.full.toFixed(1);
+  });
+  el("text",{x:L+W,y:12,"text-anchor":"end",fill:"var(--muted)","font-size":11,"font-family":"var(--body)"}).textContent="micro AUROC (%)";
+})();
+</script>
